@@ -33,7 +33,7 @@ export default async function handler(req, res) {
             }
             const verifier = randomToken(32);
             const state = await createOAuthState(res, redis, {
-                returnTo, consent: req.query.consent === '1', provider, verifier,
+                returnTo, consent: false, provider, verifier,
             });
             const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
             url.search = new URLSearchParams({

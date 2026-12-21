@@ -1,6 +1,6 @@
 import {
     CENTRAL_ORIGIN, closeRedis, consumeOAuthState, createRedis, createSession,
-    createSuiteTicket, normalizeReturnTo, recordFirstSuiteLogin,
+    createSuiteTicket, normalizeReturnTo,
 } from './_suite-sso.js';
 
 export default async function handler(req, res) {
@@ -46,9 +46,7 @@ export default async function handler(req, res) {
             email_verified: true, picture: profile.picture || null };
         const sessionId = await createSession(res, redis, user);
         const returnTo = normalizeReturnTo(pending.returnTo, CENTRAL_ORIGIN);
-        if (pending.consent) {
-            try { await recordFirstSuiteLogin(redis, user, returnTo); } catch { console.warn('Suite sign-in notification unavailable'); }
-        }
+        // Google identity is used for sign-in and quotas, never unsolicited lead notifications.
         return res.redirect(302, await createSuiteTicket(redis, user, returnTo, sessionId));
     } catch {
         return res.status(400).json({ error: 'Google sign-in could not be completed. Please restart sign-in.' });

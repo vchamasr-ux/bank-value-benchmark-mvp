@@ -17,8 +17,8 @@ const LoginModal = ({ isOpen, onClose }) => {
     }, [isOpen]);
 
     const handleSignIn = async (provider) => {
-        if (!consent) {
-            setError('Please check the consent box to continue.');
+        if (provider === 'linkedin' && !consent) {
+            setError('Please check the LinkedIn consent box to continue.');
             return;
         }
 
@@ -26,7 +26,7 @@ const LoginModal = ({ isOpen, onClose }) => {
         setError(null);
 
         const returnTo = `${window.location.origin}${window.location.pathname}${window.location.search}`;
-        window.location.href = `/api/auth/sso-start?provider=${provider}&consent=1&return_to=${encodeURIComponent(returnTo)}`;
+        window.location.href = `/api/auth/sso-start?provider=${provider}&consent=${provider === 'linkedin' && consent ? '1' : '0'}&return_to=${encodeURIComponent(returnTo)}`;
     };
 
     if (!isOpen) return null;
@@ -65,7 +65,7 @@ const LoginModal = ({ isOpen, onClose }) => {
                                 />
                             </div>
                             <label htmlFor="consent" className="text-xs text-slate-600 leading-normal cursor-pointer select-none">
-                                I agree to share my basic profile and connect for a professional follow-up regarding this dashboard.
+                                For LinkedIn sign-in: I agree to share my basic profile and connect for a professional follow-up regarding this dashboard.
                             </label>
                         </div>
 
@@ -102,7 +102,7 @@ const LoginModal = ({ isOpen, onClose }) => {
                             className="w-full py-3 px-6 bg-white border border-slate-300 text-slate-800 font-semibold rounded-xl hover:bg-slate-50 disabled:opacity-50"
                         >Sign in with Google</button>}
                         <p className="text-center text-[10px] text-slate-400">
-                            Three AI briefs per authenticated identity per day; suite capacity also applies. Use only public banking data, not personal or confidential information.
+                            Google sign-in uses your verified identity for account access and daily limits, not professional outreach. Three AI briefs per identity per day; sitewide capacity also applies. Brief inputs go to Google Gemini; on the free tier Google may use inputs to improve its products. Enter only public banking data and non-confidential hypothetical assumptions.
                         </p>
                     </div>
                 </div>
