@@ -92,7 +92,7 @@ export default async function handler(req, res) {
 
         return res.status(200).json({ ...user, consent: oauthRequest.consent, continueUrl });
 
-    } catch (error) {
+    } catch {
         console.error('LinkedIn sign-in could not be completed');
         // Fail loudly by returning a 500 with the error message
         return res.status(500).json({
