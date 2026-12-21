@@ -1,3 +1,4 @@
+import { issueAppToken, MA_AUDIENCE } from '../../server/ai-quota.js';
 import { closeRedis, consumeSuiteTicket, createRedis, isAllowedSuiteOrigin } from './_suite-sso.js';
 
 export default async function handler(req, res) {
@@ -18,6 +19,15 @@ export default async function handler(req, res) {
         const payload = await consumeSuiteTicket(redis, req.body?.ticket);
         if (!payload) return res.status(401).json({ error: 'Ticket is missing, expired, or already used' });
         if (payload.audience !== origin) return res.status(403).json({ error: 'Ticket audience mismatch' });
+        res.setHeader('Cache-Control', 'no-store');
+        // Only the M&A app's server exchange needs an opaque app session.
+        // Legacy clients can still exchange tickets without receiving it.
+        if (req.body?.appSession === true && origin === MA_AUDIENCE) {
+            const session = payload.sessionId && await redis.get(`suite:sso:session:${payload.sessionId}`);
+            if (!session) return res.status(401).json({ error: 'Suite session expired. Sign in again.' });
+            const token = await issueAppToken(redis, payload.user, origin, payload.sessionId);
+            return res.status(200).json({ user: payload.user, appToken: token });
+        }
         return res.status(200).json({ user: payload.user });
     } catch (error) {
         console.error('Suite SSO exchange failed:', error);
@@ -26,3 +36,4 @@ export default async function handler(req, res) {
         await closeRedis(redis);
     }
 }
+

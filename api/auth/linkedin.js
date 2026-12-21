@@ -29,6 +29,7 @@ export default async function handler(req, res) {
     try {
         redis = createRedis();
         const oauthRequest = await consumeOAuthState(req, res, redis, state);
+        if (oauthRequest.provider && oauthRequest.provider !== 'linkedin') throw new Error('OAuth provider mismatch');
         // 1. Exchange code for access token
         const tokenResponse = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
             method: 'POST',
@@ -43,8 +44,7 @@ export default async function handler(req, res) {
         });
 
         if (!tokenResponse.ok) {
-            const errorText = await tokenResponse.text();
-            throw new Error(`LinkedIn Token Exchange Failed: ${tokenResponse.status} ${errorText}`);
+            throw new Error(`LinkedIn token exchange failed: ${tokenResponse.status}`);
         }
 
         const tokenData = await tokenResponse.json();
@@ -57,8 +57,7 @@ export default async function handler(req, res) {
         });
 
         if (!userInfoResponse.ok) {
-            const errorText = await userInfoResponse.text();
-            throw new Error(`LinkedIn UserInfo Fetch Failed: ${userInfoResponse.status} ${errorText}`);
+            throw new Error(`LinkedIn user info failed: ${userInfoResponse.status}`);
         }
 
         const userInfo = await userInfoResponse.json();
@@ -72,8 +71,10 @@ export default async function handler(req, res) {
             name: name || `${given_name} ${family_name}`,
             picture,
             email,
+            email_verified: userInfo.email_verified === true,
+            provider: 'linkedin',
         };
-        await createSession(res, redis, user);
+        const sessionId = await createSession(res, redis, user);
 
         const returnTo = oauthRequest.returnTo || `${CENTRAL_ORIGIN}/`;
         try {
@@ -87,19 +88,19 @@ export default async function handler(req, res) {
         }
         const continueUrl = new URL(returnTo).origin === CENTRAL_ORIGIN
             ? returnTo
-            : await createSuiteTicket(redis, user, returnTo);
+            : await createSuiteTicket(redis, user, returnTo, sessionId);
 
         return res.status(200).json({ ...user, consent: oauthRequest.consent, continueUrl });
 
-    } catch (error) {
-        console.error("CRITICAL AUTH ERROR:", error);
+    } catch {
+        console.error('LinkedIn sign-in could not be completed');
         // Fail loudly by returning a 500 with the error message
         return res.status(500).json({
-            error: "Authentication process failed critically.",
-            details: error.message
+            error: "Authentication process failed. Restart sign-in."
         });
     } finally {
         await closeRedis(redis);
     }
 }
+
 

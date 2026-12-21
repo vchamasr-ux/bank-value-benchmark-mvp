@@ -265,7 +265,7 @@ const SummaryModal = ({ isOpen, onClose, financials, benchmarks, authRequired = 
                         </div>
                         <div>
                             <h3 className="text-xl font-bold text-blue-900">AI Financial Analysis</h3>
-                            <p className="text-sm text-gray-500 mt-1">Powered by Gemini 2.5 Flash</p>
+                            <p className="text-sm text-gray-500 mt-1">Powered by Gemini 3.5 Flash-Lite</p>
                         </div>
                     </div>
                     <button
@@ -420,3 +420,4 @@ const SummaryModal = ({ isOpen, onClose, financials, benchmarks, authRequired = 
 };
 
 export default SummaryModal;
+

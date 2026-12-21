@@ -16,7 +16,7 @@ export default async function handler(req, res) {
         redis = createRedis();
         const session = await readSession(req, redis);
         if (!session) return res.redirect(302, anonymousReturnUrl(returnTo));
-        return res.redirect(302, await createSuiteTicket(redis, session.user, returnTo));
+        return res.redirect(302, await createSuiteTicket(redis, session.user, returnTo, session.sessionId));
     } catch (error) {
         console.error('Suite SSO authorization failed:', error);
         return res.status(400).json({ error: 'Unable to authorize suite session', details: error.message });
@@ -24,3 +24,4 @@ export default async function handler(req, res) {
         await closeRedis(redis);
     }
 }
+

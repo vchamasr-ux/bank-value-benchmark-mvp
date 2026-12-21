@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 
 const AuthContext = createContext();
 
@@ -7,20 +7,10 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
     const [callbackLoading, setCallbackLoading] = useState(false);
 
+    const authStarted = useRef(false);
     useEffect(() => {
-        // Check for existing session
-        const storedUser = localStorage.getItem('auth_user');
-        if (storedUser) {
-            try {
-                setUser(JSON.parse(storedUser));
-            } catch {
-                // Malformed localStorage — fail loudly by removing it and forcing re-auth
-                console.error('AuthContext: malformed auth_user in localStorage. Clearing and requiring re-login.');
-                localStorage.removeItem('auth_user');
-            }
-        }
-        setLoading(false);
-
+        if (authStarted.current) return;
+        authStarted.current = true;
         // Handle Auth Callback if on the callback route
         const handleCallback = async () => {
             const urlParams = new URLSearchParams(window.location.search);
@@ -32,6 +22,7 @@ export const AuthProvider = ({ children }) => {
                 localStorage.removeItem('auth_user');
                 setUser(null);
                 window.history.replaceState({}, document.title, window.location.pathname);
+                setLoading(false);
                 return;
             }
 
@@ -47,11 +38,14 @@ export const AuthProvider = ({ children }) => {
                     if (!response.ok || !data.user) throw new Error(data.error || 'Suite sign-in could not be completed');
                     setUser(data.user);
                     localStorage.setItem('auth_user', JSON.stringify(data.user));
-                    window.history.replaceState({}, document.title, window.location.pathname);
+                    const clean = new URL(window.location.href);
+                    ['sso_ticket', 'sso_checked', 'sso_status'].forEach(key => clean.searchParams.delete(key));
+                    window.history.replaceState({}, document.title, `${clean.pathname}${clean.search}${clean.hash}`);
                 } catch (error) {
                     console.error('Suite ticket exchange failed:', error);
                 } finally {
                     setCallbackLoading(false);
+                    setLoading(false);
                 }
                 return;
             }
@@ -94,8 +88,17 @@ export const AuthProvider = ({ children }) => {
                     window.history.replaceState({}, document.title, "/");
                 } finally {
                     setCallbackLoading(false); // Always unblock, even on error
+                    setLoading(false);
                 }
+                return;
             }
+            try {
+                const response = await fetch('/api/auth/session-status', { cache: 'no-store' });
+                const data = response.ok ? await response.json() : {};
+                if (data.user) { setUser(data.user); localStorage.setItem('auth_user', JSON.stringify(data.user)); }
+                else { setUser(null); localStorage.removeItem('auth_user'); }
+            } catch { setUser(null); localStorage.removeItem('auth_user'); }
+            finally { setLoading(false); }
         };
 
         handleCallback();
@@ -131,5 +134,6 @@ export const AuthProvider = ({ children }) => {
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);
+
 
 

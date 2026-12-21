@@ -32,6 +32,7 @@ test.describe('Auth State Matrix', () => {
             profileUrl: 'https://www.linkedin.com/in/testuser'
         };
 
+        await page.route('**/api/auth/session-status', route => route.fulfill({ json: { user: validUser } }));
         await page.goto('/');
         await page.evaluate((user) => {
             localStorage.setItem('auth_user', JSON.stringify(user));
@@ -100,3 +101,4 @@ test.describe('Auth State Matrix', () => {
         await expect(page.getByText('Something went wrong')).not.toBeVisible();
     });
 });
+
