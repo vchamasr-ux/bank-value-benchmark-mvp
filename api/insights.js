@@ -1,17 +1,14 @@
-
-import { Redis } from 'ioredis';
-
-const kv = new Redis(process.env.REDIS_URL);
-import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+import { closeRedis, createRedis, readSession } from './auth/_suite-sso.js';
+import { reserveDailyBrief } from '../server/ai-quota.js';
+import { BriefError, generateBrief, validateBody } from '../server/gemini.js';
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
+    try { validateBody(req.body); }
+    catch (error) { return res.status(error.statusCode || 400).json({ error: error.message }); }
     const { financials, benchmarks, type, tapeStr, snapshotBlock, perspectiveBankName } = req.body;
 
     // #10 — Validate type field; silently falling through causes wrong AI path on typo
@@ -20,59 +17,17 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: `Invalid type: "${type}". Must be one of: market_movers, financial_summary.` });
     }
 
-    // Get identification from header
-    const linkedinSub = req.headers['x-linkedin-sub'];
-
-    if (!linkedinSub) {
-        return res.status(401).json({ error: "Authentication required" });
-    }
-
-    if (!process.env.GEMINI_API_KEY) {
-        console.error("CRITICAL: GEMINI_API_KEY is missing");
-        return res.status(500).json({ error: "Server configuration error: Missing API Key" });
-    }
-
-    if (!process.env.REDIS_URL) {
-        console.error("CRITICAL ERROR: REDIS_URL is missing from environment.");
-        return res.status(500).json({ error: 'Server configuration error: Redis is not configured. Missing REDIS_URL credentials.' });
-    }
-
-    // 1. Quota Check (2 calls per day)
-    // Key format: quota:linkedin_sub:YYYY-MM-DD (America/New_York)
-    const nyDate = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'America/New_York',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).format(new Date());
-
-    // Format MM/DD/YYYY to YYYY-MM-DD
-    const [m, d, y] = nyDate.split('/');
-    const today = `${y}-${m}-${d}`;
-    const quotaKey = `quota:${linkedinSub}:${today}`;
-
-    const admins = (process.env.ADMIN_LINKEDIN_SUBS || '').split(',').map(s => s.trim()).filter(Boolean);
-    const isAdmin = admins.includes(linkedinSub);
-
-    if (!isAdmin) {
-        try {
-            const usage = await kv.get(quotaKey) || 0;
-            if (usage >= 2) {
-                const tomorrow = new Date();
-                tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-                tomorrow.setUTCHours(0, 0, 0, 0);
-                return res.status(429).json({ error: "Daily quota exceeded", reset_at: tomorrow.toISOString() });
-            }
-            await kv.incr(quotaKey);
-            await kv.expire(quotaKey, 172800);
-        } catch (kvError) {
-            console.error("KV Quota Error:", kvError);
-            return res.status(500).json({ error: "Storage error: Failed to verify quota" });
-        }
-    }
-
-    // 2. AI Generation
+    let redis;
     try {
+        if (!process.env.GEMINI_API_KEY?.trim()) {
+            return res.status(503).json({ error: 'AI service is not configured.' });
+        }
+        redis = createRedis();
+        const session = await readSession(req, redis);
+        if (!session?.user?.sub) return res.status(401).json({ error: 'Sign in to generate an AI brief.' });
+        const allowance = await reserveDailyBrief(redis, session.user);
+        if (!allowance.allowed) return res.status(429).json({ error: allowance.reason });
+
         let result;
         let prompt = "";
 
@@ -110,49 +65,49 @@ ${snapshotBlock}
 `.trim();
 
             const schema = {
-                type: SchemaType.OBJECT,
+                type: 'OBJECT',
                 properties: {
                     ecosystem_synthesis: {
-                        type: SchemaType.OBJECT,
+                        type: 'OBJECT',
                         description: "A single executive synthesis connecting the dots across all banks analyzed.",
                         properties: {
-                            executive_summary: { type: SchemaType.STRING, description: "A 2-3 sentence executive synthesis that connects the dots across all the individual bank briefs, identifying overarching industry trends." },
-                            macro_opportunity: { type: SchemaType.STRING, description: "The single biggest macro-opportunity for the perspective bank." }
+                            executive_summary: { type: 'STRING', description: "A 2-3 sentence executive synthesis that connects the dots across all the individual bank briefs, identifying overarching industry trends." },
+                            macro_opportunity: { type: 'STRING', description: "The single biggest macro-opportunity for the perspective bank." }
                         },
                         required: ["executive_summary", "macro_opportunity"]
                     },
                     banks: {
-                        type: SchemaType.ARRAY,
+                        type: 'ARRAY',
                         items: {
-                            type: SchemaType.OBJECT,
+                            type: 'OBJECT',
                             properties: {
-                                bank_name: { type: SchemaType.STRING, description: "Name of the competitor bank" },
-                                theme: { type: SchemaType.STRING, description: "Theme label for the pattern observed" },
-                                threat_level: { type: SchemaType.STRING, description: "The strategic urgency", enum: ["Threat", "Opportunity", "Monitor"] },
-                                confidence: { type: SchemaType.STRING, description: "High / Medium / Low from tape", enum: ["High", "Medium", "Low"] },
+                                bank_name: { type: 'STRING', description: "Name of the competitor bank" },
+                                theme: { type: 'STRING', description: "Theme label for the pattern observed" },
+                                threat_level: { type: 'STRING', description: "The strategic urgency", enum: ["Threat", "Opportunity", "Monitor"] },
+                                confidence: { type: 'STRING', description: "High / Medium / Low from tape", enum: ["High", "Medium", "Low"] },
                                 what_changed: {
-                                    type: SchemaType.ARRAY,
+                                    type: 'ARRAY',
                                     description: "List of 3 primary driver insights.",
                                     items: {
-                                        type: SchemaType.OBJECT,
+                                        type: 'OBJECT',
                                         properties: {
-                                            insight: { type: SchemaType.STRING, description: "Analytical observation." },
-                                            evidence: { type: SchemaType.STRING, description: "Exact numbers from the tape: Metric Label: X, peer median Y | strength=Z" }
+                                            insight: { type: 'STRING', description: "Analytical observation." },
+                                            evidence: { type: 'STRING', description: "Exact numbers from the tape: Metric Label: X, peer median Y | strength=Z" }
                                         },
                                         required: ["insight", "evidence"]
                                     }
                                 },
-                                so_what: { type: SchemaType.STRING, description: "2–3 sentences linking the pattern to likely market behavior." },
+                                so_what: { type: 'STRING', description: "2–3 sentences linking the pattern to likely market behavior." },
                                 actions: {
-                                    type: SchemaType.OBJECT,
+                                    type: 'OBJECT',
                                     properties: {
-                                        defend: { type: SchemaType.STRING, description: "What external relationships to protect" },
-                                        attack: { type: SchemaType.STRING, description: "Where to take expected market share" },
-                                        monitor: { type: SchemaType.STRING, description: "What specific external signals/behavior to watch next quarter" }
+                                        defend: { type: 'STRING', description: "What external relationships to protect" },
+                                        attack: { type: 'STRING', description: "Where to take expected market share" },
+                                        monitor: { type: 'STRING', description: "What specific external signals/behavior to watch next quarter" }
                                     },
                                     required: ["defend", "attack", "monitor"]
                                 },
-                                watch_next_quarter: { type: SchemaType.STRING, description: "Conditional IF/THEN signal based on trend confirmation." }
+                                watch_next_quarter: { type: 'STRING', description: "Conditional IF/THEN signal based on trend confirmation." }
                             },
                             required: ["bank_name", "theme", "threat_level", "confidence", "what_changed", "so_what", "actions", "watch_next_quarter"]
                         }
@@ -161,13 +116,7 @@ ${snapshotBlock}
                 required: ["ecosystem_synthesis", "banks"]
             };
 
-            result = await model.generateContent({
-                contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: schema,
-                }
-            });
+            result = await generateBrief(prompt, schema);
 
         } else if (type === 'financial_summary' || type === undefined) {
             // Default: financial_summary
@@ -218,22 +167,22 @@ CRITICAL CONTEXT:
 3. All flow-based KPIs (ROA, ROE, NIM, Cost of Funds, Yield on Loans) are already annualized.
 
 Provide a detailed, professional summary of their financial health.
-IMPORTANT: Start with a very brief (1-2 sentences) introductory overview about the bank itself based on your knowledge.
+Begin with a brief overview based only on supplied data. Identify data limitations explicitly; do not invent bank facts.
 Highlight strengths and weaknesses compared to the peer group. Use Markdown formatting.
 
 Data:
 ${JSON.stringify(promptData, null, 2)}`;
-            result = await model.generateContent(prompt);
+            result = await generateBrief(prompt);
         } else {
             throw new Error(`Unhandled insight type: ${type}`);
         }
 
-        const response = await result.response;
-        const text = response.text();
+        const text = result;
 
         if (type === 'market_movers') {
             try {
                 const parsed = JSON.parse(text);
+                if (!parsed?.ecosystem_synthesis || !Array.isArray(parsed.banks)) throw new Error('Unexpected brief format');
                 return res.status(200).json({ data: parsed });
             } catch (e) {
                 console.error("Failed to parse JSON schema from Gemini:", e);
@@ -243,13 +192,10 @@ ${JSON.stringify(promptData, null, 2)}`;
 
         return res.status(200).json({ text });
     } catch (error) {
-        console.error("Gemini Server Error:", error);
-
-        // Pass through 429 Rate Limit errors specifically
-        if (error.message && (error.message.includes('429') || error.message.includes('quota'))) {
-            return res.status(429).json({ error: error.message });
-        }
-
-        return res.status(500).json({ error: error.message || "Failed to generate summary" });
+        if (error instanceof BriefError) return res.status(error.statusCode).json({ error: error.message });
+        console.error('AI brief generation unavailable');
+        return res.status(503).json({ error: 'AI service temporarily unavailable.' });
+    } finally {
+        await closeRedis(redis);
     }
 }

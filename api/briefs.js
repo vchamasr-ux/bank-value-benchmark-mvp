@@ -1,20 +1,18 @@
-import { Redis } from 'ioredis';
-
-const kv = new Redis(process.env.REDIS_URL);
+import { closeRedis, createRedis, readSession } from './auth/_suite-sso.js';
+import { validateBody } from '../server/gemini.js';
 
 export default async function handler(req, res) {
-    const linkedinSub = req.headers['x-linkedin-sub'];
-
-    if (!linkedinSub) {
-        return res.status(401).json({ error: "Authentication required" });
-    }
-
-    if (!process.env.REDIS_URL) {
-        console.error("CRITICAL ERROR: REDIS_URL is missing from environment.");
-        return res.status(500).json({ error: 'Server configuration error: Redis is not configured. Missing REDIS_URL credentials.' });
-    }
-
-    const briefsKey = `briefs:${linkedinSub}`;
+    res.setHeader('Cache-Control', 'no-store');
+    let kv;
+    try {
+        kv = createRedis();
+        const session = await readSession(req, kv);
+        if (!session?.user?.sub) return res.status(401).json({ error: 'Authentication required' });
+        const briefsKey = `briefs:${session.user.sub}`;
+        if (req.method === 'POST' || req.method === 'DELETE') {
+            try { validateBody(req.body); }
+            catch (error) { return res.status(error.statusCode || 400).json({ error: error.message }); }
+        }
 
     // GET /api/briefs - Retrieve all saved briefs for the user
     if (req.method === 'GET') {
@@ -89,4 +87,7 @@ export default async function handler(req, res) {
     }
 
     return res.status(405).json({ error: 'Method not allowed' });
+    } catch {
+        return res.status(503).json({ error: 'Saved briefs temporarily unavailable.' });
+    } finally { await closeRedis(kv); }
 }

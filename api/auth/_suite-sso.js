@@ -124,16 +124,16 @@ export async function createSession(res, redis, user) {
 }
 
 export function buildSuiteLoginAlert(user, returnTo, now = new Date()) {
-    if (!user?.sub) throw new Error('LinkedIn subject is required for login monitoring');
+    if (!user?.sub) throw new Error('Verified subject is required for login monitoring');
 
     const destination = new URL(normalizeReturnTo(returnTo));
     const occurredAt = now instanceof Date ? now : new Date(now);
     if (Number.isNaN(occurredAt.getTime())) throw new Error('Invalid login event timestamp');
 
     return {
-        event: 'first_linkedin_login',
+        event: user.provider === 'google' ? 'first_google_login' : 'first_linkedin_login',
         eventId: crypto.createHash('sha256').update(String(user.sub)).digest('hex').slice(0, 16),
-        name: String(user.name || 'LinkedIn member').slice(0, 160),
+        name: String(user.name || (user.provider === 'google' ? 'Google member' : 'LinkedIn member')).slice(0, 160),
         email: user.email ? String(user.email).slice(0, 320) : null,
         sourceApp: SUITE_APP_NAMES.get(destination.origin) || destination.hostname,
         sourceOrigin: destination.origin,
@@ -160,23 +160,24 @@ export function buildSuiteLoginEmail(event, env = process.env) {
     }
 
     const subject = `New FDIC Suite registration: ${event.name}`;
+    const provider = event.event === 'first_google_login' ? 'Google' : 'LinkedIn';
     return {
         from: `FDIC Suite Alerts <${senderEmail}>`,
         to: adminEmail,
         subject,
         text: [
-            'A new LinkedIn user registered for the FDIC Intelligence Suite.',
+            `A new ${provider} user registered for the FDIC Intelligence Suite.`,
             `Name: ${event.name}`,
-            `Email: ${event.email || 'Not provided by LinkedIn'}`,
+            `Email: ${event.email || ('Not provided by ' + provider)}`,
             `Started from: ${event.sourceApp}`,
             `Time: ${event.occurredAt}`,
         ].join('\n'),
         html: `
             <div style="font-family: Arial, sans-serif; color: #111827; line-height: 1.6;">
                 <h1 style="color: #2563eb;">New FDIC Suite registration</h1>
-                <p>A new LinkedIn user registered for the FDIC Intelligence Suite.</p>
+                <p>A new ${provider} user registered for the FDIC Intelligence Suite.</p>
                 <p><strong>Name:</strong> ${escapeHtml(event.name)}</p>
-                <p><strong>Email:</strong> ${escapeHtml(event.email || 'Not provided by LinkedIn')}</p>
+                <p><strong>Email:</strong> ${escapeHtml(event.email || ('Not provided by ' + provider))}</p>
                 <p><strong>Started from:</strong> ${escapeHtml(event.sourceApp)}</p>
                 <p><strong>Time:</strong> ${escapeHtml(event.occurredAt)}</p>
             </div>
@@ -251,13 +252,13 @@ export async function consumeOAuthState(req, res, redis, state) {
     return JSON.parse(raw);
 }
 
-export async function createSuiteTicket(redis, user, returnTo) {
+export async function createSuiteTicket(redis, user, returnTo, sessionId = null) {
     const normalizedReturnTo = normalizeReturnTo(returnTo);
     const audience = new URL(normalizedReturnTo).origin;
     const ticket = randomToken();
     await redis.set(
         `suite:sso:ticket:${ticket}`,
-        JSON.stringify({ user, audience }),
+        JSON.stringify({ user, audience, sessionId }),
         'EX',
         TICKET_TTL_SECONDS,
     );
@@ -283,6 +284,7 @@ export function anonymousReturnUrl(returnTo) {
 export async function closeRedis(redis) {
     if (redis) await redis.quit().catch(() => redis.disconnect());
 }
+
 
 
 

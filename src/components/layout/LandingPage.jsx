@@ -5,7 +5,7 @@ import BankSearch from '../search/BankSearch';
 const STATS = [
     { value: '4,700+', label: 'FDIC Banks Covered' },
     { value: '20 Qtrs', label: 'of Call Report History' },
-    { value: 'Gemini 2.5', label: 'Flash AI Model' },
+    { value: 'Gemini 3.5', label: 'Flash AI Model' },
 ];
 
 const LandingPage = ({ onBankSelect }) => {
@@ -97,7 +97,7 @@ const LandingPage = ({ onBankSelect }) => {
                             </div>
                             <h3 className="text-xl font-bold text-white mb-3 tracking-tight">AI Strategic Briefs</h3>
                             <p className="text-slate-400 leading-relaxed">
-                                Click once to generate a board-ready competitive analysis using Gemini 2.5 Flash.
+                                Click once to generate a board-ready competitive analysis using Gemini 3.5 Flash-Lite.
                             </p>
                         </div>
                     </div>
@@ -124,3 +124,4 @@ const LandingPage = ({ onBankSelect }) => {
 };
 
 export default LandingPage;
+
