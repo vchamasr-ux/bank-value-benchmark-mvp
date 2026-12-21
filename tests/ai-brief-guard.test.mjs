@@ -81,3 +81,26 @@ test('oversized, unconfigured, rate-limited, incomplete and empty inputs fail sa
     await assert.rejects(generateBrief('ok',null,{apiKey:'test-only',fetchImpl:async()=>({ok:true,json:async()=>({candidates:[{finishReason:'MAX_TOKENS'}]})})}),/finish/);
     await assert.rejects(generateBrief('ok',null,{apiKey:'test-only',fetchImpl:async()=>({ok:true,json:async()=>({candidates:[]})})}),/empty/);
 });
+
+test('Only the verified free-tier environment key is used; no fallback to legacy key', async () => {
+    const previousFree = process.env.GEMINI_FREE_TIER_API_KEY;
+    const previousLegacy = process.env.GEMINI_API_KEY;
+    try {
+        delete process.env.GEMINI_FREE_TIER_API_KEY;
+        process.env.GEMINI_API_KEY = 'legacy-test-only';
+        await assert.rejects(generateBrief('Synthetic test', true, {fetchImpl: async () => {
+            throw new Error('Legacy key must not be used');
+        }}), /not configured/);
+        process.env.GEMINI_FREE_TIER_API_KEY = 'verified-test-only';
+        const result = await generateBrief('Synthetic test', true, {fetchImpl: async (url, opts) => {
+            assert.equal(opts.headers['x-goog-api-key'], 'verified-test-only');
+            return {ok:true,json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[{text:'{}'}]}}]})};
+        }});
+        assert.equal(result, '{}');
+    } finally {
+        if (previousFree === undefined) delete process.env.GEMINI_FREE_TIER_API_KEY;
+        else process.env.GEMINI_FREE_TIER_API_KEY = previousFree;
+        if (previousLegacy === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = previousLegacy;
+    }
+});

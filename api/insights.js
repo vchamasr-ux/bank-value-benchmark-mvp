@@ -19,7 +19,7 @@ export default async function handler(req, res) {
 
     let redis;
     try {
-        if (!process.env.GEMINI_API_KEY?.trim()) {
+        if (!process.env.GEMINI_FREE_TIER_API_KEY?.trim()) {
             return res.status(503).json({ error: 'AI service is not configured.' });
         }
         redis = createRedis();

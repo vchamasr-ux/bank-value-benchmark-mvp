@@ -21,7 +21,7 @@ export function validateBody(body) {
 
 // A single bounded request. No API key in the URL, no client-provided model,
 // no grounding or arbitrary tools, no raw upstream errors returned to clients.
-export async function generateBrief(prompt, schema, { fetchImpl = fetch, apiKey = process.env.GEMINI_API_KEY } = {}) {
+export async function generateBrief(prompt, schema, { fetchImpl = fetch, apiKey = process.env.GEMINI_FREE_TIER_API_KEY } = {}) {
     if (!apiKey?.trim()) throw new BriefError('AI service is not configured.');
     if (typeof prompt !== 'string' || !prompt.trim()) throw new BriefError('Missing brief data.', 400);
     if (prompt.length > MAX_PROMPT_CHARS) throw new BriefError('Brief exceeds the size limit.', 413);
