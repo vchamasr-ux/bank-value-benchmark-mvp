@@ -3,9 +3,9 @@ import BankSearch from '../search/BankSearch';
 
 // #7 — Centralised social proof stats. Update here when FDIC coverage or model changes.
 const STATS = [
-    { value: '4,700+', label: 'FDIC Banks Covered' },
-    { value: '20 Qtrs', label: 'of Call Report History' },
-    { value: 'Gemini 3.5', label: 'Flash AI Model' },
+    { value: 'FDIC', label: 'U.S. Insured Banks' },
+    { value: 'Up to 20', label: 'Quarters of Call Reports' },
+    { value: 'Gemini 3.5', label: 'Flash-Lite AI Model' },
 ];
 
 const LandingPage = ({ onBankSelect }) => {
@@ -19,10 +19,10 @@ const LandingPage = ({ onBankSelect }) => {
 
                 <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center">
                     <h1 className="text-5xl sm:text-7xl font-black tracking-tight mb-6">
-                        Strategic Clarity in <span className="text-blue-400">Seconds.</span>
+                        Benchmark Your <span className="text-blue-400">Bank Performance.</span>
                     </h1>
                     <p className="mt-4 text-xl sm:text-2xl text-slate-300 max-w-3xl mx-auto mb-12">
-                        Instant FDIC benchmarking and AI-driven competitive radar for U.S. banks. Stop wrestling with Call Reports.
+                        Compare your bank’s financial performance with FDIC peers, explore key trends, and generate strategic insights.
                     </p>
 
                     <div className="max-w-2xl mx-auto relative z-10">
@@ -73,7 +73,7 @@ const LandingPage = ({ onBankSelect }) => {
                             </div>
                             <h3 className="text-xl font-bold text-white mb-3 tracking-tight">Dynamic Peer Groups</h3>
                             <p className="text-slate-400 leading-relaxed">
-                                We automatically identify your 20 closest competitors based on asset size and geographic footprint.
+                                Compare financial KPIs against a relevant group of peer institutions.
                             </p>
                         </div>
                         {/* Prop 2 */}
@@ -83,9 +83,9 @@ const LandingPage = ({ onBankSelect }) => {
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
                                 </svg>
                             </div>
-                            <h3 className="text-xl font-bold text-white mb-3 tracking-tight">Real-Time Data Pipeline</h3>
+                            <h3 className="text-xl font-bold text-white mb-3 tracking-tight">Historical FDIC Data</h3>
                             <p className="text-slate-400 leading-relaxed">
-                                No outdated PDFs. We ingest 16 quarters of raw Call Report data the moment the FDIC publishes it.
+                                Review up to 20 quarters of published Call Report data, depending on the institution’s available filings.
                             </p>
                         </div>
                         {/* Prop 3 */}
@@ -97,7 +97,7 @@ const LandingPage = ({ onBankSelect }) => {
                             </div>
                             <h3 className="text-xl font-bold text-white mb-3 tracking-tight">AI Strategic Briefs</h3>
                             <p className="text-slate-400 leading-relaxed">
-                                Click once to generate a board-ready competitive analysis using Gemini 3.5 Flash-Lite.
+                                Generate an AI-assisted competitive brief using Gemini 3.5 Flash-Lite.
                             </p>
                         </div>
                     </div>
