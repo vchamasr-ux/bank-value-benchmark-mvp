@@ -1,9 +1,5 @@
-import { Redis } from 'ioredis';
 import { calculateKPIs, calcCAGR } from "../src/utils/kpiCalculator.js";
 import { getProximityScore } from "../src/utils/stateMapping.js";
-
-// Initialize Redis client outside the handler to reuse the connection pool across invocations
-const kv = new Redis(process.env.REDIS_URL);
 
 const FDIC_FINANCIALS_URL = 'https://api.fdic.gov/banks/financials/';
 
@@ -23,36 +19,17 @@ export default async function handler(req, res) {
 
     const { assetSize, subjectState } = req.query;
 
-    if (!assetSize || isNaN(parseFloat(assetSize))) {
+    if (typeof assetSize !== 'string' || !Number.isFinite(Number(assetSize)) || Number(assetSize) <= 0 || (subjectState && (typeof subjectState !== 'string' || !/^[A-Z]{2}$/.test(subjectState)))) {
         return res.status(400).json({ error: 'Valid assetSize is required' });
     }
 
-    // "Fail Loudly" check for Redis capabilities
-    if (!process.env.REDIS_URL) {
-        console.error("CRITICAL ERROR: REDIS_URL is missing from environment.");
-        return res.status(500).json({ error: 'Server configuration error: Redis is not configured. Missing REDIS_URL credentials.' });
-    }
-
     try {
-        const assetSizeNum = parseFloat(assetSize);
+        const assetSizeNum = Number(assetSize);
         const { filter: assetFilter, name: groupName } = getAssetGroupConfig(assetSizeNum);
 
-        const BENCH_CACHE_VERSION = 'v1';
-        const cacheKey = `fdic_bench_${BENCH_CACHE_VERSION}_${assetFilter}_${subjectState || 'all'}`;
-
-        // 1. Try to get cached benchmark from Redis
-        const cachedString = await kv.get(cacheKey);
-        if (cachedString) {
-            try {
-                const cachedData = JSON.parse(cachedString);
-                return res.status(200).json(cachedData);
-            } catch {
-                console.warn("Failed to parse cached Redis JSON. Proceeding to fetch new data.");
-            }
-        }
-
-        // 2. Cache Miss: Perform calculation
-        const fields = 'ASSET,DEP,NUMEMP,INTINC,INTEXP,EINTEXP,NONII,NONIX,LNLSNET,NETINC,EQ,NCLNLS,NAME,CITY,STNAME,STALP,CERT';
+        // These are public FDIC aggregates: no session or Redis dependency.
+        // Successful responses are cached at Vercel's edge by request URL.
+        const fields = 'REPDTE,ASSET,DEP,NUMEMP,INTINC,INTEXP,EINTEXP,NONII,NONIX,LNLSNET,NETINC,EQ,NCLNLS,NAME,CITY,STNAME,STALP,CERT';
         const limit = 500;
         const url = `${FDIC_FINANCIALS_URL}?filters=${encodeURIComponent(assetFilter)}%20AND%20ACTIVE:1&fields=${fields}&limit=${limit}&sort_by=REPDTE&sort_order=DESC&format=json`;
 
@@ -67,11 +44,16 @@ export default async function handler(req, res) {
         }
 
         const rawCandidates = json.data.map(item => item.data);
+        const reportDate = String(rawCandidates[0]?.REPDTE || '');
+        if (!/^[0-9]{8}$/.test(reportDate)) {
+            return res.status(502).json({ error: 'FDIC benchmark response is missing its reporting date.' });
+        }
+        const priorDate = String(Number(reportDate.slice(0, 4)) - 3) + reportDate.slice(4);
         const seenCerts = new Set();
         const candidates = [];
 
         for (const d of rawCandidates) {
-            if (d.CERT && !seenCerts.has(d.CERT)) {
+            if (String(d.REPDTE) === reportDate && d.CERT && !seenCerts.has(d.CERT)) {
                 seenCerts.add(d.CERT);
                 candidates.push(d);
             }
@@ -92,7 +74,7 @@ export default async function handler(req, res) {
 
         // Fetch historical data
         const peerCerts = peers.map(p => p.CERT).join(' OR ');
-        const histUrl = `https://api.fdic.gov/banks/financials/?filters=CERT:(${peerCerts})%20AND%20REPDTE:20221231&fields=CERT,ASSET,LNLSNET,DEP&format=json`;
+        const histUrl = `https://api.fdic.gov/banks/financials/?filters=CERT:(${peerCerts})%20AND%20REPDTE:${priorDate}&fields=CERT,ASSET,LNLSNET,DEP&limit=100&format=json`;
         let histMap = {};
 
         const histResponse = await fetch(histUrl);
@@ -186,6 +168,8 @@ export default async function handler(req, res) {
             groupName,
             assetFilter,
             sampleSize: totalRaw.count,
+            reportDate,
+            priorDate,
             peerBanks,
             p25: {
                 efficiencyRatio: distributions.efficiencyRatio.p25,
@@ -217,8 +201,8 @@ export default async function handler(req, res) {
             }
         };
 
-        // Cache the result in Redis (24 hours TTL = 86400 seconds)
-        await kv.set(cacheKey, JSON.stringify(result), 'EX', 86400);
+        // Only successful public results are CDN-cacheable. Errors are not cached.
+        res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
 
         return res.status(200).json(result);
 
